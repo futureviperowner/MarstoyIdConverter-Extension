@@ -331,7 +331,12 @@
             'h3.product__title, .product-card-wrapper a.full-unstyled-link .visually-hidden'
         ));
         if (!nodes.length) {
+            // Some themes, including Marstoy's current theme, use separate
+            // product links for the image and title. Only treat a text-bearing
+            // link without an image as the title target; otherwise the image
+            // link can be updated while the visible title remains unchanged.
             nodes = Array.from(document.querySelectorAll('a[href*="/products/"]'))
+                .filter(link => !link.querySelector('img') && link.textContent.trim())
                 .filter(link => /\bMOC\b/i.test(link.textContent)
                     || extractProductId(link.textContent)
                     || extractProductIdFromUrl(link.href));
@@ -417,7 +422,7 @@
 
     function observeDom() {
         const rerun = debounce(() => {
-            if (document.querySelector('li.product-block, .product-card-wrapper, h3.product__title')) {
+            if (document.querySelector('li.product-block, .product-card-wrapper, theme-product-card, h3.product__title')) {
                 logDebug('DOM changed: re-processing listing page');
                 processProductListingPage();
             }
