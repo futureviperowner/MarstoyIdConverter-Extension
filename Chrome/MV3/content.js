@@ -211,26 +211,54 @@
     }
 
     function findProductImageElementFromTitle(titleEl) {
-        const card = titleEl.closest('.product-card-wrapper') || titleEl.closest('li.product-block');
+        const card = findProductCard(titleEl);
         if (!card) return null;
 
-        // Primary target in new theme
-        let img = card.querySelector('a.card__media img');
+        // Shopify's current theme uses a <theme-product-card> custom element
+        // with the image in a separate product link from the title.
+        let img = card.querySelector('.block-product-image__layer-image-wrapper img');
         if (img) return img;
 
         // Fallbacks across variants
-        img = card.querySelector('img.collection-hero__image')
+        img = card.querySelector('a.card__media img')
+            || card.querySelector('img.collection-hero__image')
             || card.querySelector('.card__inner img')
             || card.querySelector('img');
         return img || null;
     }
 
+    function findProductCard(node) {
+        return node.closest('.product-card-wrapper, li.product-block, theme-product-card, product-item, li.grid__item')
+            || node.closest('li');
+    }
+
+    function replaceProductImage(image, imageUrl, productName) {
+        if (!image || !imageUrl) return false;
+
+        // Shopify themes commonly wrap the image in <picture> and retain a
+        // placeholder in source/srcset or lazy-load data attributes. Remove
+        // those competing URLs so the browser cannot keep selecting the MOC
+        // placeholder after the img element is updated.
+        const picture = image.closest('picture');
+        if (picture) picture.querySelectorAll('source').forEach(source => source.remove());
+
+        for (const attribute of ['srcset', 'sizes', 'data-src', 'data-srcset', 'data-original', 'data-lazy-src']) {
+            image.removeAttribute(attribute);
+        }
+
+        image.loading = 'eager';
+        image.decoding = 'async';
+        image.alt = productName;
+        image.src = imageUrl;
+        return true;
+    }
+
     function markAsProcessed(node) {
-        const card = node.closest('.product-card-wrapper') || node.closest('li.product-block') || node;
+        const card = findProductCard(node) || node;
         if (card) card.dataset.mstProcessed = '1';
     }
     function isProcessed(node) {
-        const card = node.closest('.product-card-wrapper') || node.closest('li.product-block') || node;
+        const card = findProductCard(node) || node;
         return !!(card && card.dataset.mstProcessed === '1');
     }
 
@@ -252,15 +280,7 @@
                 findProductImageElementFromTitle(productTitleElement) ||
                 (productTitleElement.closest('.p-cursor-pointer') && productTitleElement.closest('.p-cursor-pointer').querySelector('img')); // wishlist fallback
 
-            if (productImageElement && rebrickableData.imageUrl) {
-                productImageElement.src = rebrickableData.imageUrl;
-                productImageElement.srcset = [
-                    `${rebrickableData.imageUrl} 375w`,
-                    `${rebrickableData.imageUrl} 540w`,
-                    `${rebrickableData.imageUrl} 720w`,
-                    `${rebrickableData.imageUrl} 800w`
-                ].join(', ');
-                productImageElement.alt = rebrickableData.name;
+            if (replaceProductImage(productImageElement, rebrickableData.imageUrl, rebrickableData.name)) {
                 logDebug(`Updated product image to: ${rebrickableData.imageUrl}`);
             } else {
                 logDebug('Product image element not found or no image URL provided.');
@@ -322,7 +342,7 @@
             if (isProcessed(titleEl)) return;
 
             // Find the nearest product card and its product link
-            const card = titleEl.closest('.product-card-wrapper') || titleEl.closest('li.product-block');
+            const card = findProductCard(titleEl);
             const link = titleEl.closest('a[href*="/products/"]')
                 || (card && card.querySelector('a.full-unstyled-link, a.card__media, a[href*="/products/"]'));
 
