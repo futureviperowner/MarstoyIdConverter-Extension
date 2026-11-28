@@ -1,6 +1,19 @@
 (function () {
-    const API_KEY = 'YOUR_API_KEY'; // Replace with your actual Rebrickable API key
     const debugMode = false; // Set to true to enable debug logs
+    let missingApiKey = false;
+
+    function getRebrickableApiKey() {
+        return new Promise((resolve) => {
+            chrome.storage.local.get('rebrickableApiKey', (result) => {
+                if (chrome.runtime && chrome.runtime.lastError) {
+                    logDebug('Could not read Rebrickable API key from storage:', chrome.runtime.lastError);
+                    resolve('');
+                    return;
+                }
+                resolve(String(result.rebrickableApiKey || '').trim());
+            });
+        });
+    }
 
     // -------------------------
     // Logging
@@ -86,6 +99,13 @@
             logDebug(`Cache miss for product ID: ${normalizedProductId}`);
         }
 
+        const apiKey = await getRebrickableApiKey();
+        if (!apiKey) {
+            missingApiKey = true;
+            logDebug('Rebrickable API key is not configured.');
+            return null;
+        }
+
         // Reverse everything after the Marstoy prefix. For example,
         // N11091LB becomes BL19011 and M87077 becomes 77078.
         const reversedId = normalizedProductId.slice(1).split('').reverse().join('');
@@ -106,7 +126,7 @@
                 method: 'GET',
                 headers: {
                     'Accept': 'application/json',
-                    'Authorization': `key ${API_KEY}`
+                    'Authorization': `key ${apiKey}`
                 }
             });
 
@@ -139,7 +159,7 @@
                 method: 'GET',
                 headers: {
                     'Accept': 'application/json',
-                    'Authorization': `key ${API_KEY}`
+                    'Authorization': `key ${apiKey}`
                 }
             });
             if (!searchResponse.ok) {
@@ -394,12 +414,16 @@
         chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
             if (request && request.action === 'convert') {
                 logDebug('Manual conversion triggered.');
+                missingApiKey = false;
                 determineAndProcessPage().then(({ found, updated }) => {
                     const status = found === 0
                         ? 'No supported Marstoy set IDs found on this page.'
+                        : missingApiKey
+                            ? 'Add your Rebrickable API key in the extension options.'
                         : updated > 0
                             ? `Updated ${updated} of ${found} products.`
                             : `Found ${found} product(s), but none could be matched on Rebrickable.`;
+                    missingApiKey = false;
                     sendResponse && sendResponse({ status });
                 }).catch(error => {
                     logDebug('Conversion failed:', error);

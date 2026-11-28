@@ -1,11 +1,14 @@
 document.addEventListener('DOMContentLoaded', function () {
     const statusText = document.getElementById('status-text');
     const convertBtn = document.getElementById('convert-btn');
+    const settingsBtn = document.getElementById('settings-btn');
 
     // Function to update the status text
     function updateStatus(message) {
         statusText.textContent = message;
     }
+
+    settingsBtn.addEventListener('click', () => chrome.runtime.openOptionsPage());
 
     // Handle the Convert button click
     convertBtn.addEventListener('click', function () {

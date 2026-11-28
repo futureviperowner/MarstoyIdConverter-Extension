@@ -43,10 +43,8 @@ To use this extension, you must have a Rebrickable API key. Follow the steps bel
 2. Open your browser and navigate to `chrome://extensions/` (for Chrome or Brave) or `edge://extensions/` (for Edge).
 3. Enable "Developer mode" in the top right corner.
 4. Click "Load unpacked" and select the `Chrome/MV3` directory. The manifest is inside this folder; selecting the parent `Chrome` folder will produce a “manifest file is missing or unreadable” error.
-5. Open `Chrome/MV3/content.js` in a text editor and replace the placeholder API key with your actual Rebrickable API key:
-   ```javascript
-   const apiKey = 'your-api-key-here';
-   ```
+5. Click the extension icon and choose **Rebrickable API settings**, or open the extension's **Details > Extension options** page in `chrome://extensions/`.
+6. Enter your Rebrickable API key and click **Save key**. The key is stored in Chrome extension storage and is not part of the source code.
 
 ### Firefox:
 
@@ -78,7 +76,7 @@ This extension is intended for educational purposes only. **Marstoy Set Converte
 
 ## Troubleshooting
 
-- Ensure that the API key in `content.js` is correct and that you have an active internet connection.
+- Ensure that a Rebrickable API key is saved in the extension's settings and that you have an active internet connection.
 - The converter reverses the complete ID suffix after the M or N prefix. For example, `M87077` maps to `77078`, and `N11091LB` maps to `BL19011`.
 - If you encounter issues, try reloading the Marstoy page and running the conversion again.
 
