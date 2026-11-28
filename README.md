@@ -6,7 +6,7 @@
 
 - **Title Conversion:** Automatically updates the product title to match the correct LEGO set name from Rebrickable.
 - **Image Conversion:** Replaces the product image with the official LEGO set image retrieved from Rebrickable.
-- **Easy to Use:** Converts all products with the format "MOC M<ID> Parts Kit" on both product listing pages and individual product pages.
+- **Easy to Use:** Converts numeric M IDs and alphanumeric N IDs on listing and product pages by reversing the full code after its prefix. For example, `N11091LB` maps to `BL19011`.
 - **Cross-Browser Compatibility:** Works on Chrome, Edge, Brave, and Firefox.
 
 ## Screenshots
@@ -42,8 +42,8 @@ To use this extension, you must have a Rebrickable API key. Follow the steps bel
 1. Clone or [download](https://github.com/BjornstadThomas/MarstoyIdConverter-Extension/archive/refs/heads/main.zip) this repository to your local machine.
 2. Open your browser and navigate to `chrome://extensions/` (for Chrome or Brave) or `edge://extensions/` (for Edge).
 3. Enable "Developer mode" in the top right corner.
-4. Click "Load unpacked" and select the "Chrome" directory where you downloaded the extension files.
-5. Open the `content.js` file in a text editor and replace the placeholder API key with your actual Rebrickable API key:
+4. Click "Load unpacked" and select the `Chrome/MV3` directory. The manifest is inside this folder; selecting the parent `Chrome` folder will produce a “manifest file is missing or unreadable” error.
+5. Open `Chrome/MV3/content.js` in a text editor and replace the placeholder API key with your actual Rebrickable API key:
    ```javascript
    const apiKey = 'your-api-key-here';
    ```
@@ -67,10 +67,10 @@ To use this extension, you must have a Rebrickable API key. Follow the steps bel
 2. **Convert Titles and Images**:
    - Click on the Marstoy Set Converter extension icon in your browser's toolbar.
    - Click the "Convert" button to start the conversion process.
-   - The extension will automatically update the titles and images on the page for all products in the format "MOC M<ID> Parts Kit".
+   - The extension will automatically update titles and images for supported Marstoy M and N product IDs.
 
 3. **Check the Status**:
-   - The status of the conversion process will be displayed within the extension popup. Once complete, it will show "Update complete!".
+   - The popup reports how many products were updated, whether no supported IDs were found, or whether Rebrickable could not match them.
 
 ## Disclaimer
 
@@ -79,7 +79,7 @@ This extension is intended for educational purposes only. **Marstoy Set Converte
 ## Troubleshooting
 
 - Ensure that the API key in `content.js` is correct and that you have an active internet connection.
-- The extension only converts products with the format "MOC M<ID> Parts Kit". Other formats will not be affected.
+- The converter reverses the complete ID suffix after the M or N prefix. For example, `M87077` maps to `77078`, and `N11091LB` maps to `BL19011`.
 - If you encounter issues, try reloading the Marstoy page and running the conversion again.
 
 ## Contributions

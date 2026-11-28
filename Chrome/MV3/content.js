@@ -54,7 +54,7 @@
     function logCacheMetrics() {
         if (!(typeof chrome !== 'undefined' && chrome.storage)) return;
         chrome.storage.local.get(null, (items) => {
-            const productKeys = Object.keys(items).filter(key => key.startsWith('M'));
+            const productKeys = Object.keys(items).filter(key => /^[MN]/i.test(key));
             const itemCount = productKeys.length;
             const cacheSizeInBytes = new Blob([JSON.stringify(items)]).size;
             logDebug(`Cache contains ${itemCount} items, size: ${cacheSizeInBytes} bytes`);
@@ -86,11 +86,17 @@
             logDebug(`Cache miss for product ID: ${normalizedProductId}`);
         }
 
-        // Reverse the numeric part (M12345 -> 54321)
-        const reversedId = productId.slice(1).split('').reverse().join('');
+        // Reverse everything after the Marstoy prefix. For example,
+        // N11091LB becomes BL19011 and M87077 becomes 77078.
+        const reversedId = normalizedProductId.slice(1).split('').reverse().join('');
         logDebug(`Reversed ID for Rebrickable lookup: ${reversedId}`);
 
-        const url = `https://rebrickable.com/api/v3/lego/sets/${reversedId}-1/`;
+        // Some Marstoy codes reverse to an external-site alias. Rebrickable's
+        // canonical set number for BL19011 is 19011 (19011-1).
+        const rebrickableSetNumber = reversedId.replace(/^[A-Z]+(?=\d)/, '');
+        logDebug(`Canonical Rebrickable set number: ${rebrickableSetNumber}`);
+
+        const url = `https://rebrickable.com/api/v3/lego/sets/${encodeURIComponent(rebrickableSetNumber)}-1/`;
         logDebug(`Rebrickable API URL: ${url}`);
 
         const startTime = performance.now();
@@ -113,10 +119,39 @@
                 } else {
                     logDebug(`Failed to fetch data from Rebrickable (${response.status}) for product ID: ${normalizedProductId}`, response.statusText);
                 }
+            } else {
+                const data = await response.json();
+                if (data && data.name) {
+                    const payload = {
+                        name: String(data.name).trim(),
+                        imageUrl: data.set_img_url || ''
+                    };
+                    await setCacheItem(normalizedProductId, payload);
+                    return payload;
+                }
+            }
+
+            // Some Rebrickable set numbers do not resolve through the direct
+            // detail URL, even though they are indexed in the sets collection.
+            // Search by the transformed number and accept only an exact match.
+            const searchUrl = `https://rebrickable.com/api/v3/lego/sets/?search=${encodeURIComponent(rebrickableSetNumber)}`;
+            const searchResponse = await fetch(searchUrl, {
+                method: 'GET',
+                headers: {
+                    'Accept': 'application/json',
+                    'Authorization': `key ${API_KEY}`
+                }
+            });
+            if (!searchResponse.ok) {
+                logDebug(`Rebrickable search failed (${searchResponse.status}) for set number: ${reversedId}`);
                 return null;
             }
 
-            const data = await response.json();
+            const searchData = await searchResponse.json();
+            const match = (searchData.results || []).find(set =>
+                String(set.set_num || '').replace(/-\d+$/, '').toUpperCase() === rebrickableSetNumber
+            );
+            const data = match;
             if (data && data.name) {
                 const productName = String(data.name || '').trim();
                 const productImageUrl = data.set_img_url || '';
@@ -139,6 +174,22 @@
     // -------------------------
     // DOM helpers
     // -------------------------
+    function extractProductId(value) {
+        const match = String(value || '').match(/\b([MN]\d+[A-Z]*)\b/i);
+        return match ? match[1].toUpperCase() : null;
+    }
+
+    function extractProductIdFromUrl(url) {
+        try {
+            const path = new URL(url, location.href).pathname;
+            const slug = path.match(/\/products\/(?:moc-)?([^/]+)/i);
+            return slug ? extractProductId(slug[1]) : null;
+        } catch (error) {
+            logDebug('Could not parse product URL:', error);
+            return null;
+        }
+    }
+
     function findProductImageElementFromTitle(titleEl) {
         const card = titleEl.closest('.product-card-wrapper') || titleEl.closest('li.product-block');
         if (!card) return null;
@@ -194,120 +245,122 @@
             } else {
                 logDebug('Product image element not found or no image URL provided.');
             }
+            return true;
         } else {
             logDebug('No matching title found on Rebrickable or title seems incorrect.');
+            return false;
         }
     }
 
     // -------------------------
     // Page processors
     // -------------------------
-    function processProductPage() {
+    async function processProductPage() {
         logDebug('Processing product page...');
         const productTitleElement = document.querySelector(
             'h1.product__title, h1.product-title, h1.product-info__header_title.dj_skin_product_title'
         );
         if (!productTitleElement) {
             logDebug('Product title element not found on product page.');
-            return;
+            return { found: 0, updated: 0 };
         }
-        if (isProcessed(productTitleElement)) return;
+        if (isProcessed(productTitleElement)) return { found: 0, updated: 0 };
 
-        // Prefer extracting the ID from the URL (e.g. /products/moc-m87077-parts-kit)
-        const urlPath = location.pathname;
-        let match = urlPath.match(/\/products\/(?:moc-)?m?(\d+)/i);
-        let productId = match ? `M${match[1]}` : null;
-
-        // Fallback: scan text on page if needed
-        if (!productId) {
-            const text = `${productTitleElement.textContent} ${document.body.innerText}`;
-            const idMatch = text.match(/\bM\s?(\d+)\b/i);
-            if (idMatch) productId = `M${idMatch[1]}`;
-        }
+        // Prefer the visible Marstoy code; some product slugs contain an
+        // inconsistent code (for example, N79957 vs. n179957 in the URL).
+        const productId = extractProductId(productTitleElement.textContent)
+            || extractProductId(document.body.innerText)
+            || extractProductIdFromUrl(location.href);
 
         if (productId) {
             logDebug(`Product ID found: ${productId}`);
-            Promise.resolve(updateProductTitleAndImage(productTitleElement, productId))
-                .finally(() => markAsProcessed(productTitleElement));
+            const updated = await updateProductTitleAndImage(productTitleElement, productId);
+            if (updated) markAsProcessed(productTitleElement);
+            return { found: 1, updated: updated ? 1 : 0 };
         } else {
             logDebug('Product ID not found on product page.');
+            return { found: 0, updated: 0 };
         }
     }
 
-    function processProductListingPage() {
+    async function processProductListingPage() {
         logDebug('Processing product listing page...');
-        // New theme: titles are in h3.product__title; fallback to the visually-hidden text inside the link
-        const titles = document.querySelectorAll('h3.product__title');
-        const nodes = titles.length
-            ? titles
-            : document.querySelectorAll('.product-card-wrapper a.full-unstyled-link .visually-hidden');
+        // Support Shopify themes with explicit title elements and simpler themes
+        // where the product title is the product link itself.
+        let nodes = Array.from(document.querySelectorAll(
+            'h3.product__title, .product-card-wrapper a.full-unstyled-link .visually-hidden'
+        ));
+        if (!nodes.length) {
+            nodes = Array.from(document.querySelectorAll('a[href*="/products/"]'))
+                .filter(link => /\bMOC\b/i.test(link.textContent)
+                    || extractProductId(link.textContent)
+                    || extractProductIdFromUrl(link.href));
+        }
 
+        const tasks = [];
         nodes.forEach((titleEl, index) => {
             if (isProcessed(titleEl)) return;
 
             // Find the nearest product card and its product link
-            const card = titleEl.closest('.product-card-wrapper') || titleEl.closest('li.product-block') || document;
-            const link = card.querySelector('a.full-unstyled-link, a.card__media, a[href*="/products/"]');
+            const card = titleEl.closest('.product-card-wrapper') || titleEl.closest('li.product-block');
+            const link = titleEl.closest('a[href*="/products/"]')
+                || (card && card.querySelector('a.full-unstyled-link, a.card__media, a[href*="/products/"]'));
 
-            let productId = null;
-            if (link && link.href) {
-                // Handle /products/moc-m87077-... and /products/m87077-...
-                const m = link.href.match(/\/products\/(?:moc-)?m?(\d+)/i);
-                if (m) productId = `M${m[1]}`;
-            }
-
-            // Fallback: if title contains "M87077" or "M 87077"
-            if (!productId) {
-                const text = titleEl.textContent.trim();
-                const idMatch = text.match(/\bM\s?(\d+)\b/i);
-                if (idMatch) productId = `M${idMatch[1]}`;
-            }
+            // Visible product text takes precedence over the URL slug.
+            const productId = extractProductId(titleEl.textContent)
+                || (link && extractProductIdFromUrl(link.href));
 
             if (productId) {
                 logDebug(`Product ID found for element ${index}: ${productId}`);
-                Promise.resolve(updateProductTitleAndImage(titleEl, productId))
-                    .finally(() => markAsProcessed(titleEl));
+                tasks.push(updateProductTitleAndImage(titleEl, productId)
+                    .then(updated => {
+                        if (updated) markAsProcessed(titleEl);
+                        return updated;
+                    }));
             } else {
                 logDebug(`No product ID found for element ${index}.`);
             }
         });
+        const results = await Promise.all(tasks);
+        return { found: tasks.length, updated: results.filter(Boolean).length };
     }
 
-    function processWishlistPage() {
+    async function processWishlistPage() {
         logDebug('Processing wishlist page...');
         const productTitleElements = document.querySelectorAll('p.p-text-wish_desc');
 
+        const tasks = [];
         productTitleElements.forEach((element, index) => {
             if (isProcessed(element)) return;
 
-            const productIdText = element.textContent.trim();
-            const productIdMatch = productIdText.match(/M\d+/);
+            const productId = extractProductId(element.textContent);
 
-            if (productIdMatch) {
-                const productId = productIdMatch[0];
+            if (productId) {
                 logDebug(`Product ID found for wishlist item ${index}: ${productId}`);
-                Promise.resolve(updateProductTitleAndImage(element, productId))
-                    .finally(() => markAsProcessed(element));
+                tasks.push(updateProductTitleAndImage(element, productId)
+                    .then(updated => {
+                        if (updated) markAsProcessed(element);
+                        return updated;
+                    }));
             } else {
                 logDebug(`No product ID found for wishlist item ${index}.`);
                 // element.textContent += ' (No ID found)'; // optional debug
             }
         });
+        const results = await Promise.all(tasks);
+        return { found: tasks.length, updated: results.filter(Boolean).length };
     }
 
     // -------------------------
     // Page detection
     // -------------------------
-    function determineAndProcessPage() {
+    async function determineAndProcessPage() {
         if (document.querySelector('h1.product__title, h1.product-title, h1.product-info__header_title.dj_skin_product_title')) {
-            processProductPage();
+            return processProductPage();
         } else if (document.querySelector('p.p-text-wish_desc')) {
-            processWishlistPage();
-        } else if (document.querySelector('li.product-block, .product-card-wrapper, h3.product__title')) {
-            processProductListingPage();
+            return processWishlistPage();
         } else {
-            logDebug('Page type not recognized; defaulting to listing processing.');
-            processProductListingPage();
+            return processProductListingPage();
         }
     }
 
@@ -341,8 +394,18 @@
         chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
             if (request && request.action === 'convert') {
                 logDebug('Manual conversion triggered.');
-                determineAndProcessPage();
-                sendResponse && sendResponse({ status: 'Update complete!' });
+                determineAndProcessPage().then(({ found, updated }) => {
+                    const status = found === 0
+                        ? 'No supported Marstoy set IDs found on this page.'
+                        : updated > 0
+                            ? `Updated ${updated} of ${found} products.`
+                            : `Found ${found} product(s), but none could be matched on Rebrickable.`;
+                    sendResponse && sendResponse({ status });
+                }).catch(error => {
+                    logDebug('Conversion failed:', error);
+                    sendResponse && sendResponse({ status: 'Update failed while processing products.' });
+                });
+                return true;
             }
         });
     }

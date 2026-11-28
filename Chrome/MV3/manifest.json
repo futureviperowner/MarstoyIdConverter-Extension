@@ -9,6 +9,7 @@
     "storage"
   ],
   "host_permissions": [
+    "https://marstoy.net/*",
     "https://www.marstoy.net/*",
     "https://marstoy.com/*",
     "https://www.marstoy.com/*",
@@ -17,6 +18,7 @@
   "content_scripts": [
     {
       "matches": [
+        "https://marstoy.net/*",
         "https://marstoy.com/*",
         "https://www.marstoy.com/*",
         "https://www.marstoy.net/*"
